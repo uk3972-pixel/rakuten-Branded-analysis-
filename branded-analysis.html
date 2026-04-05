@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>指名買い影響分析シミュレーター</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
+    background: #f8fafc; color: #1f2937; min-height: 100vh; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+  /* カード */
+  .card { background: #fff; border-radius: 12px; border: 1px solid #e5e7eb;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06); padding: 20px; margin-bottom: 16px; }
+  .card-title { font-size: 13px; font-weight: 700; color: #1f2937; margin-bottom: 4px; }
+  .card-sub   { font-size: 10px; color: #9ca3af; margin-bottom: 14px; }
+
+  /* タイトルバー */
+  .page-title { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+  .title-bar  { width: 4px; height: 28px; background: #1462D4; border-radius: 2px; flex-shrink: 0; }
+  .title-main { font-size: 17px; font-weight: 800; }
+  .title-sub  { font-size: 11px; color: #9ca3af; margin-top: 2px; }
+
+  /* ドロップゾーン */
+  .dropzone { border: 2px dashed #d1d5db; border-radius: 10px; padding: 24px;
+    text-align: center; cursor: pointer; background: #fafafa; transition: all .15s; user-select: none; }
+  .dropzone.over  { border-color: #1462D4; background: #eff6ff; }
+  .dropzone.loaded { border-color: #1462D4; background: #f0f7ff; }
+  .dropzone-icon  { font-size: 30px; margin-bottom: 8px; }
+  .dropzone-label { font-size: 13px; font-weight: 700; color: #6b7280; }
+  .dropzone.loaded .dropzone-label { color: #1462D4; }
+  .dropzone-hint  { font-size: 11px; color: #9ca3af; margin-top: 4px; }
+  .month-badges   { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .badge-month    { padding: 2px 10px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    background: #dbeafe; color: #1d4ed8; }
+
+  /* グリッド */
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; }
+  @media(max-width:700px) { .grid-3,.grid-2,.grid-4 { grid-template-columns: 1fr; } }
+
+  /* 入力 */
+  label { display: block; font-size: 12px; font-weight: 600; color: #374151; margin-bottom: 4px; }
+  input[type=number], input[type=text] {
+    width: 100%; border: 1px solid #d1d5db; border-radius: 8px;
+    padding: 7px 10px; font-size: 13px; outline: none; font-family: inherit;
+    transition: border-color .15s; }
+  input:focus { border-color: #1462D4; }
+  .hint { font-size: 10px; color: #9ca3af; margin-top: 3px; }
+
+  /* テーブル */
+  .tbl-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; min-width: 560px; }
+  thead th { padding: 10px 16px; background: #1462D4; color: #fff; font-size: 11px;
+    font-weight: 700; white-space: nowrap; text-align: right; border-right: 1px solid rgba(255,255,255,.15); }
+  thead th.left { text-align: left; }
+  tbody td { padding: 9px 16px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid #f1f5f9;
+    white-space: nowrap; text-align: right; vertical-align: top; }
+  tbody td.left { text-align: left; font-weight: 700; color: #374151; }
+  tbody tr:nth-child(even) td { background: #fafafa; }
+  tfoot td { padding: 10px 16px; background: #1462D4; color: #fff; font-weight: 700;
+    font-size: 12px; text-align: right; border-right: 1px solid rgba(255,255,255,.2); }
+  tfoot td.left { text-align: left; }
+  .val-main { display: block; font-weight: 700; color: #1f2937; }
+  .diff-label { display: block; font-size: 9px; line-height: 1.5; margin-top: 1px; }
+  .up   { color: #16a34a; }
+  .down { color: #ef4444; }
+  .neutral { color: #94a3b8; }
+
+  /* KWバッジエリア */
+  .kw-area { margin-top: 14px; }
+  .kw-group { margin-bottom: 10px; }
+  .kw-head  { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; flex-wrap: wrap; }
+  .kw-chip  { padding: 2px 10px; border-radius: 99px; font-size: 11px; font-weight: 700;
+    border: 1px solid; }
+  .kw-chip.found { background: #1462D4; color: #fff; border-color: #1462D4; }
+  .kw-chip.notfound { background: #fef2f2; color: #dc2626; border-color: #fecaca; }
+  .kw-info  { font-size: 11px; color: #6b7280; }
+  .kw-matches { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 8px; }
+  .kw-match-chip { padding: 2px 8px; border-radius: 99px; font-size: 10px;
+    background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .kw-match-cnt { color: #6b7280; }
+
+  /* セクション区切り */
+  .section-header { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .section-bar { width: 4px; height: 22px; border-radius: 2px; flex-shrink: 0; }
+
+  /* KPIカード */
+  .kpi-card { background: #fff; border-radius: 12px; border: 1px solid #e5e7eb;
+    padding: 14px 18px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+  .kpi-label { font-size: 10px; color: #9ca3af; font-weight: 600; margin-bottom: 6px; line-height: 1.4; }
+  .kpi-value { font-size: 30px; font-weight: 800; color: #1462D4; line-height: 1; }
+  .kpi-badge { display: inline-block; margin-top: 8px; padding: 2px 8px;
+    border-radius: 99px; font-size: 10px; font-weight: 700; }
+  .info-card { background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px;
+    padding: 14px 18px; font-size: 11px; color: #92400e; line-height: 1.8; }
+
+  /* ボタン */
+  .btn { padding: 6px 14px; border-radius: 6px; border: none; cursor: pointer;
+    font-size: 12px; font-weight: 600; transition: all .15s; font-family: inherit; }
+  .btn-primary { background: #1462D4; color: #fff; }
+  .btn-ghost   { background: #f1f5f9; color: #6b7280; }
+  .btn-toggle  { display: flex; align-items: center; gap: 5px; padding: 6px 12px;
+    border-radius: 8px; border: none; cursor: pointer; font-size: 11px; font-weight: 600;
+    font-family: inherit; transition: all .15s; }
+  .btn-toggle.on  { background: #1462D4; color: #fff; }
+  .btn-toggle.off { background: #e5e7eb; color: #374151; }
+
+  /* タブ行 */
+  .tab-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .tab-group { display: flex; gap: 6px; }
+  .r-badge { padding: 4px 12px; border-radius: 99px; font-size: 14px; font-weight: 800; }
+
+  /* チャートキャンバス */
+  .chart-box { position: relative; height: 220px; }
+
+  /* 誤り色 */
+  .error-msg { font-size: 11px; color: #dc2626; background: #fef2f2;
+    border-radius: 6px; padding: 6px 10px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- タイトル -->
+  <div class="page-title">
+    <div class="title-bar"></div>
+    <div>
+      <div class="title-main">指名買い影響分析シミュレーター</div>
+      <div class="title-sub">楽天市場 momoful店｜CSVの日付分を月次出力</div>
+    </div>
+  </div>
+
+  <!-- ドロップゾーン -->
+  <div class="card">
+    <div style="font-size:10px;font-weight:700;color:#9ca3af;letter-spacing:.08em;margin-bottom:12px">CSVファイル読み込み</div>
+    <div class="dropzone" id="dropzone" onclick="document.getElementById('fileInput').click()">
+      <input type="file" id="fileInput" accept=".csv" style="display:none">
+      <div class="dropzone-icon" id="dz-icon">📂</div>
+      <div class="dropzone-label" id="dz-label">KWデータCSVをドロップ</div>
+      <div class="dropzone-hint" id="dz-hint">クリックまたはドラッグ＆ドロップ（A列に日付: 2026/3/1 → 202603）</div>
+      <div class="month-badges" id="dz-months"></div>
+    </div>
+    <div class="error-msg" id="dz-error" style="display:none"></div>
+  </div>
+
+  <!-- パラメーター -->
+  <div class="card">
+    <div style="font-size:10px;font-weight:700;color:#9ca3af;letter-spacing:.08em;margin-bottom:14px">パラメーター入力</div>
+    <div class="grid-3">
+      <div>
+        <label>推定転換率（%）</label>
+        <input type="number" id="cvr" value="4.86" step="0.01" min="0" max="100">
+        <div class="hint">実測: 4.86%（指名KW平均）</div>
+      </div>
+      <div>
+        <label>推定客単価（円）</label>
+        <input type="number" id="aov" value="4500" step="100" min="0">
+      </div>
+      <div>
+        <label>キーワード（カンマ区切り）</label>
+        <input type="text" id="kwInput" value="モモフル, モモフル 吸水ショーツ, momoful">
+        <div class="hint" id="kw-hint">最新月のマッチ合計: — 件</div>
+      </div>
+    </div>
+    <div class="kw-area" id="kwArea"></div>
+  </div>
+
+  <!-- メインテーブル -->
+  <div class="card" style="padding:0">
+    <div style="padding:14px 20px;border-bottom:1px solid #f1f5f9;font-size:13px;font-weight:700;color:#1f2937">
+      月次シミュレーション
+    </div>
+    <div class="tbl-wrap">
+      <table id="mainTable">
+        <thead>
+          <tr>
+            <th class="left">年月</th>
+            <th>売上（KW見込み）</th>
+            <th>アクセス（KW合計）</th>
+            <th>転換率</th>
+            <th>客単価</th>
+          </tr>
+        </thead>
+        <tbody id="mainTbody"></tbody>
+        <tfoot id="mainTfoot"></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- 相関係数セクション -->
+  <div id="corrSection">
+    <div class="section-header" style="margin-top:20px">
+      <div class="section-bar" style="background:#6366f1"></div>
+      <div style="font-size:14px;font-weight:800;color:#1f2937">広告データ × アクセス 相関係数</div>
+      <div style="font-size:11px;color:#9ca3af" id="corrMonthCount"></div>
+      <button class="btn-toggle off" id="exBtn" style="margin-left:auto" onclick="toggleExclude()">
+        ☐ 2025/12（外れ値）除外
+      </button>
+    </div>
+
+    <!-- KPIカード -->
+    <div class="grid-4" id="kpiGrid" style="margin-bottom:16px"></div>
+
+    <!-- タブ -->
+    <div class="card" style="padding:12px 18px;margin-bottom:14px">
+      <div class="tab-row">
+        <span style="font-size:11px;font-weight:700;color:#6b7280">広告軸</span>
+        <div class="tab-group">
+          <button class="btn btn-primary" id="tabClick" onclick="setAdMode('click')">Click</button>
+          <button class="btn btn-ghost"   id="tabCost"  onclick="setAdMode('cost')">Cost</button>
+        </div>
+        <div style="margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-size:11px;color:#9ca3af" id="corrLabel"></span>
+          <span class="r-badge" id="rBadge"></span>
+          <span style="font-size:11px;font-weight:600" id="rStrength"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- グラフ -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">累積相関係数の推移</div>
+        <div class="card-sub" id="cumChartSub">アクセス × Click（3ヶ月目から表示）</div>
+        <div class="chart-box"><canvas id="cumChart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-title">散布図</div>
+        <div class="card-sub" id="scatterSub">アクセス × Click　赤点=2025/12</div>
+        <div class="chart-box"><canvas id="scatterChart"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// デフォルトKWデータ
+// ═══════════════════════════════════════════════════════════
+const DEFAULT_KW_DATA = {
+  'モモフル':1951,'吸水ショーツ':1444,'モモフル 吸水ショーツ':1081,
+  'おりもの吸水ショーツ':895,'サニタリーショーツ':309,'おりもの 吸水ショーツ':215,
+  '吸水ショーツ おりもの':198,'momoful おりもの特化型 吸水ショーツ 通常タイプ':183,
+  'パンツ レディース下着':182,'おりもの ショーツ':159,'tバック':155,
+  'momoful':145,'モモフルデイリーブラ':141,'tバック レディース':138,
+  'おりものショーツ':136,'シームレス ショーツ':108,'シームレスパンツ':103,
+  'ももふる':85,'パンティ':83,'給水ショーツ':83,
+  'モモフル おりもの吸水ショーツ':80,'吸水ショーツ 生理':79,'吸収ショーツ':70,
+  'tバック ショーツ':63,'モモフルブラ':62,'モモフル ブラジャー':58,
+  'モモフル ショーツ':49,'吸水ショーツ tバック':46,'ヒップアップショーツ':45,
+  'モモフルプラス':41,'吸水パンツ':39,'ヒップアップ ショーツ':36,
+  '吸水ショーツ シームレス':36,'おりもの吸水ショーツ シームレス':34,'生理用ショーツ':31,
+  'モモフル ナイトブラ':30,'ショーツ':28,'t バック 用 おりもの シート':27,
+  '吸水ショーツ レース':27,'サニタリーショーツ tバック':26,'レース パンツ':26,
+  'シームレスショーツ tバック':23,'モモフルショーツ':23,'tバック スポーツ':22,
+  'シームレス ショーツ レース':21,'吸水ショーツ 尿もれ':21,'ガードル ヒップアップ':20,
+  'ショーツ おりもの':20,'ヒップアップ':20,'パンティー':19,
+  'サニタリーショーツ レース':18,'ショーツ 吸水':18,'タンガ ショーツ':18,
+  'ヒップアップガードル':18,'レース ショーツ':18,'桃尻 パンツ':18,
+  'タンガ':17,'モモフル ブラ':17,'レースパンツ':17,
+  'サニタリーショーツ シームレス':16,'サニタリーショーツ 吸水':16,
+  'ノンワイヤーブラ セット':15,'モモフル 吸水ショーツ t':15,
+  '下着 レディース ショーツ':15,'吸水ショーツ 可愛い':15,'防水ショーツ':15,
+  'レース下着':14,'吸水ショーツ モモフル':14,'シームレス tバック':13,
+  'スポーツ 下着 レディース':13,'ヒップアップ パンツ':13,'モモフル サニタリー':13,
+  '生理ショーツ':13,'tバック シームレス':12,'おばさん パンティ':12,
+  'おりもの吸収ショーツ':12,'ナイトブラ 大きいサイズ':12,'ヨガ':12,
+  '下着 レディース':12,'おばさん ショーツ':11,'お尻 ガードル':11,
+  'ショーツ モモフル':11,'シームレスショーツ':11,'下着':11,
+  '吸水ショーツ ティーバック':11,'桃尻 ガードル':11,'黒ずみ 防止 ショーツ':11,
+  'tバックショーツ':10,'お尻 綺麗 ショーツ':10,'ブラジャー ノンワイヤー':10,
+  'モモフル フリーライナー':10,'吸水ショーツ 尿漏れ レディース':10,
+  'momoful 吸水ショーツ':9,'シームレス tバックショーツ':9,'モモフルナイトブラ':9,
+  'モモフル吸水ショーツ':9,'ヨガショーツ':9,'レディース モモフル ショーツ':9,
+  '吸水':9,'美尻':9,
+};
+
+const AD_DATA = {
+  '202504':{Click:270905, Cost:33147066},
+  '202505':{Click:143351, Cost:18786800},
+  '202506':{Click:180676, Cost:22172091},
+  '202507':{Click:134969, Cost:17132640},
+  '202508':{Click:174576, Cost:18016633},
+  '202509':{Click:148515, Cost:12631971},
+  '202510':{Click:161503, Cost:18069529},
+  '202511':{Click:216567, Cost:23504544},
+  '202512':{Click:1659894,Cost:22548082,outlier:true},
+  '202601':{Click:247283, Cost:22177402},
+  '202602':{Click:231730, Cost:20210258},
+  '202603':{Click:149724, Cost:14568355},
+};
+
+// ═══════════════════════════════════════════════════════════
+// 状態
+// ═══════════════════════════════════════════════════════════
+let parsedData   = {'202503': DEFAULT_KW_DATA};
+let excludeOutlier = false;
+let adMode       = 'click';
+let cumChartInst = null;
+let scatChartInst = null;
+
+// ═══════════════════════════════════════════════════════════
+// CSVパーサー
+// ═══════════════════════════════════════════════════════════
+function splitLine(line) {
+  const res=[]; let cur='', inQ=false;
+  for(const ch of line){
+    if(ch==='"'){inQ=!inQ;}
+    else if(ch===','&&!inQ){res.push(cur.trim());cur='';}
+    else{cur+=ch;}
+  }
+  res.push(cur.trim()); return res;
+}
+function dateToYM(s) {
+  const m = s.match(/(\d{4})[\/\-](\d{1,2})/);
+  return m ? `${m[1]}${String(m[2]).padStart(2,'0')}` : null;
+}
+function parseCsv(text) {
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  if(!lines.length) return null;
+  const header = splitLine(lines[0]);
+
+  const dateIdx = header.findIndex(h=>h.includes('日付'));
+  const kwIdx   = header.findIndex(h=>h.includes('検索キーワード'));
+  const accIdx  = header.findIndex(h=>h.includes('アクセス人数'));
+
+  // 縦持ち
+  if(dateIdx!==-1 && kwIdx!==-1 && accIdx!==-1) {
+    const result={};
+    for(let i=1;i<lines.length;i++){
+      const cols=splitLine(lines[i]);
+      const ym  = dateToYM(cols[dateIdx]||'');
+      const kw  = (cols[kwIdx]||'').replace(/"/g,'').trim();
+      const acc = parseInt((cols[accIdx]||'').replace(/[",]/g,''),10);
+      if(!ym||!kw||isNaN(acc)||acc<=0) continue;
+      if(!result[ym]) result[ym]={};
+      result[ym][kw]=acc;
+    }
+    return Object.keys(result).length ? result : null;
+  }
+  // 横並び
+  const monthCols = header.map((c,i)=>({c:c.trim(),i})).filter(({c})=>/^\d{6}$/.test(c));
+  if(monthCols.length>0){
+    const blocks = monthCols.map(({c:ym,i:start},idx)=>{
+      const end = idx+1<monthCols.length ? monthCols[idx+1].i : header.length;
+      const sub = header.slice(start,end);
+      return {ym, kwCol:start+sub.findIndex(h=>h.includes('検索キーワード')),
+                  accCol:start+sub.findIndex(h=>h.includes('アクセス人数'))};
+    });
+    const result={};
+    blocks.forEach(({ym,kwCol,accCol})=>{
+      const d={};
+      for(let i=1;i<lines.length;i++){
+        const cols=splitLine(lines[i]);
+        const kw=(cols[kwCol]||'').replace(/"/g,'').trim();
+        const acc=parseInt((cols[accCol]||'').replace(/[",]/g,''),10);
+        if(kw&&!isNaN(acc)&&acc>0) d[kw]=acc;
+      }
+      if(Object.keys(d).length) result[ym]=d;
+    });
+    return Object.keys(result).length ? result : null;
+  }
+  // 単月
+  if(kwIdx!==-1&&accIdx!==-1){
+    const d={};
+    for(let i=1;i<lines.length;i++){
+      const cols=splitLine(lines[i]);
+      const kw=(cols[kwIdx]||'').replace(/"/g,'').trim();
+      const acc=parseInt((cols[accIdx]||'').replace(/[",]/g,''),10);
+      if(kw&&!isNaN(acc)&&acc>0) d[kw]=acc;
+    }
+    return Object.keys(d).length ? {single:d} : null;
+  }
+  return null;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ユーティリティ
+// ═══════════════════════════════════════════════════════════
+const fmtJpy = n => '¥'+Math.round(n).toLocaleString();
+const fmtNum = n => Math.round(n).toLocaleString();
+const fmtPct = n => Number(n).toFixed(2)+'%';
+const fmtYM  = s => s==='single'?'単月':`${s.slice(0,4)}年${parseInt(s.slice(4))}月`;
+const fmtKK  = v => v>=1000000?`${(v/1000000).toFixed(1)}M`:v>=1000?`${Math.round(v/1000)}K`:`${v}`;
+const prevYK = ym => `${parseInt(ym.slice(0,4))-1}${ym.slice(4)}`;
+const diffPct = (c,p) => (p&&p!==0)?((c-p)/Math.abs(p))*100:null;
+
+function getMatchedAccess(kwData, keywords) {
+  const matched = new Set();
+  keywords.forEach(kw => {
+    if(!kw) return;
+    Object.keys(kwData).forEach(csvKw => { if(csvKw.includes(kw)) matched.add(csvKw); });
+  });
+  return { total:[...matched].reduce((s,k)=>s+kwData[k],0), matched:[...matched].sort((a,b)=>kwData[b]-kwData[a]) };
+}
+
+function corrCoef(xs,ys){
+  if(xs.length<3) return null;
+  const mx=xs.reduce((s,v)=>s+v,0)/xs.length;
+  const my=ys.reduce((s,v)=>s+v,0)/ys.length;
+  const num=xs.reduce((s,x,i)=>s+(x-mx)*(ys[i]-my),0);
+  const dx=Math.sqrt(xs.reduce((s,x)=>s+(x-mx)**2,0));
+  const dy=Math.sqrt(ys.reduce((s,y)=>s+(y-my)**2,0));
+  return (dx*dy===0)?0:num/(dx*dy);
+}
+function corrStrength(r){
+  const a=Math.abs(+r);
+  if(a>=0.7) return {label:'強い相関', color:'#16a34a',bg:'#dcfce7'};
+  if(a>=0.4) return {label:'中程度',   color:'#f59e0b',bg:'#fef3c7'};
+  if(a>=0.2) return {label:'弱い相関', color:'#94a3b8',bg:'#f1f5f9'};
+  return           {label:'ほぼ無相関',color:'#ef4444',bg:'#fef2f2'};
+}
+
+function diffLabel(curr,prev,label){
+  const d=diffPct(curr,prev);
+  if(d===null) return '';
+  const cls=d>0?'up':d<0?'down':'neutral';
+  const ar=d>0?'▲':d<0?'▼':'±';
+  return `<span class="diff-label ${cls}">${label} ${ar}${Math.abs(d).toFixed(1)}%</span>`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// ドロップゾーン
+// ═══════════════════════════════════════════════════════════
+const dz = document.getElementById('dropzone');
+dz.addEventListener('dragover', e=>{e.preventDefault();dz.classList.add('over');});
+dz.addEventListener('dragleave', ()=>dz.classList.remove('over'));
+dz.addEventListener('drop', e=>{
+  e.preventDefault(); dz.classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if(file) loadFile(file);
+});
+document.getElementById('fileInput').addEventListener('change', e=>{
+  if(e.target.files[0]) loadFile(e.target.files[0]);
+});
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const result = parseCsv(e.target.result);
+    const err = document.getElementById('dz-error');
+    if(!result){ err.textContent=`「${file.name}」の読み込みに失敗しました。`; err.style.display='block'; return; }
+    err.style.display='none';
+    parsedData = result;
+    const sorted = Object.keys(result).sort();
+    // ドロップゾーン更新
+    dz.classList.add('loaded');
+    document.getElementById('dz-icon').textContent='✅';
+    document.getElementById('dz-label').textContent=file.name;
+    document.getElementById('dz-hint').textContent='';
+    const badgeEl = document.getElementById('dz-months');
+    badgeEl.innerHTML = sorted.map(ym=>`<span class="badge-month">${fmtYM(ym)}</span>`).join('');
+    render();
+  };
+  reader.readAsText(file, 'Shift_JIS');
+}
+
+// ═══════════════════════════════════════════════════════════
+// メインレンダリング
+// ═══════════════════════════════════════════════════════════
+function getKeywords() {
+  return document.getElementById('kwInput').value.split(',').map(k=>k.trim()).filter(Boolean);
+}
+
+function render() {
+  const cvr  = parseFloat(document.getElementById('cvr').value)||0;
+  const aov  = parseInt(document.getElementById('aov').value)||0;
+  const keywords = getKeywords();
+  const sortedMonths = Object.keys(parsedData).sort();
+  const latestMonth  = sortedMonths[sortedMonths.length-1];
+  const latestData   = parsedData[latestMonth]||{};
+
+  // KWバッジ
+  renderKwBadges(keywords, latestData, latestMonth);
+
+  // テーブル行
+  const rows = sortedMonths.map((ym,i)=>{
+    const kwData = parsedData[ym]||{};
+    const {total:access} = getMatchedAccess(kwData,keywords);
+    const sales = access*(cvr/100)*aov;
+
+    const prevYm   = i>0 ? sortedMonths[i-1] : null;
+    const prevData = prevYm ? parsedData[prevYm] : null;
+    const prevAcc  = prevData ? getMatchedAccess(prevData,keywords).total : null;
+    const prevSal  = prevAcc!==null ? prevAcc*(cvr/100)*aov : null;
+
+    const pyYm   = prevYK(ym);
+    const pyData = parsedData[pyYm];
+    const pyAcc  = pyData ? getMatchedAccess(pyData,keywords).total : null;
+    const pySal  = pyAcc!==null ? pyAcc*(cvr/100)*aov : null;
+
+    return {ym,access,sales,prevAcc,prevSal,pyAcc,pySal};
+  });
+
+  renderTable(rows, cvr, aov);
+  renderCorrelation(rows, keywords);
+}
+
+function renderKwBadges(keywords, latestData, latestMonth) {
+  const area = document.getElementById('kwArea');
+  let totalMatch = 0;
+  let html = '';
+  keywords.forEach(kw=>{
+    const matches = Object.entries(latestData)
+      .filter(([csvKw])=>csvKw.includes(kw))
+      .sort((a,b)=>b[1]-a[1]);
+    const total = matches.reduce((s,[,v])=>s+v,0);
+    totalMatch += total;
+    const found = matches.length>0;
+    html += `<div class="kw-group">
+      <div class="kw-head">
+        <span class="kw-chip ${found?'found':'notfound'}">${kw}</span>
+        <span class="kw-info">${found?`→ ${matches.length}件マッチ・合計 ${fmtNum(total)}アクセス（${fmtYM(latestMonth)}）`:'→ 一致なし'}</span>
+      </div>`;
+    if(found){
+      html += '<div class="kw-matches">';
+      matches.forEach(([csvKw,acc])=>{
+        html += `<span class="kw-match-chip">${csvKw} <span class="kw-match-cnt">${fmtNum(acc)}</span></span>`;
+      });
+      html += '</div>';
+    }
+    html += '</div>';
+  });
+  area.innerHTML = html;
+  document.getElementById('kw-hint').textContent =
+    `最新月（${fmtYM(latestMonth)}）マッチ合計: ${fmtNum(totalMatch)}件（部分一致・重複除外）`;
+}
+
+function renderTable(rows, cvr, aov) {
+  const tbody = document.getElementById('mainTbody');
+  const tfoot = document.getElementById('mainTfoot');
+
+  tbody.innerHTML = rows.map((r,i)=>`
+    <tr>
+      <td class="left">${fmtYM(r.ym)}</td>
+      <td>
+        <span class="val-main">${fmtJpy(r.sales)}</span>
+        ${diffLabel(r.sales,r.prevSal,'前月')}
+        ${diffLabel(r.sales,r.pySal,'前年')}
+      </td>
+      <td>
+        <span class="val-main">${fmtNum(r.access)}</span>
+        ${diffLabel(r.access,r.prevAcc,'前月')}
+        ${diffLabel(r.access,r.pyAcc,'前年')}
+      </td>
+      <td><span class="val-main" style="color:#1462D4">${fmtPct(cvr)}</span></td>
+      <td><span class="val-main" style="color:#1462D4">${fmtJpy(aov)}</span></td>
+    </tr>`).join('');
+
+  if(rows.length>1){
+    const totSales  = rows.reduce((s,r)=>s+r.sales,0);
+    const totAccess = rows.reduce((s,r)=>s+r.access,0);
+    tfoot.innerHTML = `<tr>
+      <td class="left">合計</td>
+      <td>${fmtJpy(totSales)}</td>
+      <td>${fmtNum(totAccess)}</td>
+      <td>${fmtPct(cvr)}</td>
+      <td>${fmtJpy(aov)}</td>
+    </tr>`;
+  } else { tfoot.innerHTML=''; }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 相関係数セクション
+// ═══════════════════════════════════════════════════════════
+function renderCorrelation(tableRows) {
+  // 広告データとの共通月
+  const merged = tableRows
+    .filter(r=>AD_DATA[r.ym])
+    .map(r=>({
+      ym:r.ym, access:r.access,
+      Click:AD_DATA[r.ym].Click, Cost:AD_DATA[r.ym].Cost,
+      outlier:!!AD_DATA[r.ym].outlier
+    }));
+
+  document.getElementById('corrMonthCount').textContent =
+    `共通月: ${merged.length}ヶ月（Excelとの突合）`;
+
+  const filtered = excludeOutlier ? merged.filter(d=>!d.outlier) : merged;
+
+  // KPIカード
+  const kpiGrid = document.getElementById('kpiGrid');
+  if(filtered.length>=3){
+    const rClick = corrCoef(filtered.map(d=>d.Click), filtered.map(d=>d.access));
+    const rCost  = corrCoef(filtered.map(d=>d.Cost),  filtered.map(d=>d.access));
+    const kpis   = [
+      {label:'アクセス × Click', r:rClick},
+      {label:'アクセス × Cost',  r:rCost},
+    ];
+    kpiGrid.innerHTML = kpis.map(({label,r})=>{
+      const sv = corrStrength(r.toFixed(3));
+      return `<div class="kpi-card">
+        <div class="kpi-label">${label}</div>
+        <div class="kpi-value">${r.toFixed(3)}</div>
+        <span class="kpi-badge" style="background:${sv.bg};color:${sv.color}">${sv.label}</span>
+      </div>`;
+    }).join('') + `<div class="info-card" style="grid-column:span 2">
+      <div style="font-weight:700;margin-bottom:4px">📌 ポイント</div>
+      <div>相関係数は−1〜+1。<strong>±0.7以上</strong>で強い相関、<strong>±0.4〜0.7</strong>で中程度。</div>
+      <div>2025/12はClickが<strong>166万件</strong>（平均の約9倍）と突出。右上のボタンで除外比較できます。</div>
+    </div>`;
+  } else {
+    kpiGrid.innerHTML = `<div style="grid-column:span 4;font-size:12px;color:#9ca3af;padding:12px">
+      共通月が3ヶ月以上必要です（現在${filtered.length}ヶ月）
+    </div>`;
+  }
+
+  updateCorrCharts(filtered);
+}
+
+function updateCorrCharts(filtered) {
+  const adKey   = adMode==='click'?'Click':'Cost';
+  const adLabel = adMode==='click'?'Click':'Cost（円）';
+
+  // 現在のr表示
+  const finalR = filtered.length>=3
+    ? corrCoef(filtered.map(d=>d[adKey]), filtered.map(d=>d.access)) : null;
+  const corrLabelEl = document.getElementById('corrLabel');
+  const rBadgeEl    = document.getElementById('rBadge');
+  const rStrEl      = document.getElementById('rStrength');
+  corrLabelEl.textContent = `アクセス × ${adLabel}`;
+  document.getElementById('cumChartSub').textContent = `アクセス × ${adLabel}（3ヶ月目から表示）`;
+  document.getElementById('scatterSub').textContent  = `アクセス × ${adLabel}　赤点=2025/12`;
+
+  if(finalR!==null){
+    const s=corrStrength(finalR.toFixed(3));
+    rBadgeEl.textContent=`r = ${finalR.toFixed(3)}`;
+    rBadgeEl.style.background=s.bg; rBadgeEl.style.color=s.color;
+    rStrEl.textContent=s.label; rStrEl.style.color=s.color;
+  }
+
+  // 累積r データ
+  const cumLabels=[], cumRs=[];
+  filtered.forEach((d,i)=>{
+    const y=d.ym.slice(0,4), m=parseInt(d.ym.slice(4));
+    cumLabels.push(`${y}/${m}`);
+    if(i<2){ cumRs.push(null); return; }
+    const sub=filtered.slice(0,i+1);
+    cumRs.push(+corrCoef(sub.map(d=>d[adKey]),sub.map(d=>d.access)).toFixed(3));
+  });
+
+  // 散布図データ
+  const scatData = filtered.map(d=>{
+    const y=d.ym.slice(0,4), m=parseInt(d.ym.slice(4));
+    return {x:d[adKey],y:d.access,label:`${y}/${m}`,outlier:d.outlier};
+  });
+
+  // Chart.js 累積折れ線
+  if(cumChartInst) cumChartInst.destroy();
+  const cumCtx = document.getElementById('cumChart').getContext('2d');
+  cumChartInst = new Chart(cumCtx, {
+    type:'line',
+    data:{
+      labels:cumLabels,
+      datasets:[{
+        label:'相関係数 r',
+        data:cumRs,
+        borderColor:'#6366f1', backgroundColor:'rgba(99,102,241,.1)',
+        borderWidth:2.5, pointRadius:4, pointBackgroundColor:'#6366f1',
+        spanGaps:false, tension:0.1,
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>`r = ${ctx.parsed.y?.toFixed(3)??'—'}`}}},
+      scales:{
+        x:{ticks:{font:{size:10}}},
+        y:{min:-1,max:1, ticks:{font:{size:10},stepSize:0.2,callback:v=>v.toFixed(1)},
+           grid:{color:'#f1f5f9'},
+        }
+      },
+      plugins:{
+        annotation:{
+          annotations:{
+            l07:{type:'line',yMin:0.7,yMax:0.7,borderColor:'#16a34a',borderDash:[3,3],borderWidth:1},
+            l04:{type:'line',yMin:0.4,yMax:0.4,borderColor:'#f59e0b',borderDash:[3,3],borderWidth:1},
+            l0: {type:'line',yMin:0,  yMax:0,  borderColor:'#94a3b8',borderDash:[2,2],borderWidth:1},
+          }
+        }
+      }
+    }
+  });
+
+  // Chart.js 散布図
+  if(scatChartInst) scatChartInst.destroy();
+  const scatCtx = document.getElementById('scatterChart').getContext('2d');
+  scatChartInst = new Chart(scatCtx, {
+    type:'scatter',
+    data:{
+      datasets:[{
+        label:'月次データ',
+        data:scatData.map(d=>({x:d.x,y:d.y})),
+        backgroundColor:scatData.map(d=>d.outlier?'rgba(239,68,68,.8)':'rgba(20,98,212,.8)'),
+        pointRadius:scatData.map(d=>d.outlier?7:5),
+        pointHoverRadius:8,
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{display:false},
+        tooltip:{callbacks:{label:ctx=>{
+          const d=scatData[ctx.dataIndex];
+          return [`${d.label}`,`${adLabel}: ${fmtKK(d.x)}`,`アクセス: ${d.y.toLocaleString()}件`];
+        }}}
+      },
+      scales:{
+        x:{ticks:{font:{size:10},callback:v=>fmtKK(v)}, title:{display:true,text:adLabel,font:{size:10}}},
+        y:{ticks:{font:{size:10}}, title:{display:true,text:'アクセス',font:{size:10}}},
+      }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// コントロール
+// ═══════════════════════════════════════════════════════════
+function toggleExclude(){
+  excludeOutlier=!excludeOutlier;
+  const btn=document.getElementById('exBtn');
+  btn.className='btn-toggle '+(excludeOutlier?'on':'off');
+  btn.innerHTML=(excludeOutlier?'✅':'☐')+' 2025/12（外れ値）除外';
+  render();
+}
+function setAdMode(mode){
+  adMode=mode;
+  document.getElementById('tabClick').className='btn '+(mode==='click'?'btn-primary':'btn-ghost');
+  document.getElementById('tabCost').className ='btn '+(mode==='cost' ?'btn-primary':'btn-ghost');
+  render();
+}
+
+// 入力変更時に自動レンダリング
+['cvr','aov','kwInput'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', render);
+});
+
+// 初回レンダリング
+render();
+</script>
+</body>
+</html>
